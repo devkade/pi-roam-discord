@@ -336,12 +336,17 @@ export function BotSettings({ held, readOnly }: ThingSettingsProps<typeof BotKin
 					<RowHeading>{t("users")}</RowHeading>
 					<RowList data={{ "data-discord-users": String(users.length) }}>
 						{edit === undefined ? (
-							<ValueRow label={t("usersHint")} value={users.join(", ")} />
+							<ValueRow
+								description={t("usersHint")}
+								label={t("userIds")}
+								value={users.length === 0 ? t("everyone") : users.join(", ")}
+							/>
 						) : (
 							<>
 								<InputRow
 									data={{ "data-discord-users-field": "" }}
-									label={usersValid ? t("usersHint") : t("usersInvalid")}
+									description={usersValid ? t("usersHint") : t("usersInvalid")}
+									label={t("userIds")}
 									onChange={setTypedUsers}
 									onSubmit={saveUsers}
 									placeholder={t("usersPlaceholder")}

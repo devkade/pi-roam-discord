@@ -82,6 +82,21 @@ it("walks a first-time user from a new bot to a channel switched on", BROWSER, a
 		await b.click('[data-discord-channel="100"]');
 		await b.wait(`document.querySelector('[data-discord-step="ready"]') !== null`);
 		await shot("5-channel-on");
+		await b.click('[data-discord-always="100"]');
+		await b.wait(`document.querySelector("[data-discord-users-field]") !== null`);
+		await shot("6-without-mention");
+		await b.type("[data-discord-users-field]", "734365821278879794, 123456789012345678");
+		// The field covers no text beside it.
+		await b.wait(`(() => {
+			const field = document.querySelector("[data-discord-users-field]");
+			const range = document.createRange();
+			range.selectNodeContents(field.labels[0]);
+			return range.getBoundingClientRect().right <= field.getBoundingClientRect().left;
+		})()`);
+		await shot("7-users");
+		await b.click("[data-discord-save-users]");
+		await b.wait(`document.querySelector('[data-discord-users="2"]') !== null`);
+		await shot("8-users-saved");
 	} finally {
 		await page.close(context);
 		await discord.close();
