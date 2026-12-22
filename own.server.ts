@@ -16,7 +16,7 @@ import {
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
-import { BotChannel, BotId, BotStatus, ChannelId, TOKEN_MAX } from "./contract.ts";
+import { BotChannel, BotId, BotStatus, ChannelId, TOKEN_MAX, UserId } from "./contract.ts";
 import { Bridge, RunReport } from "./own.ts";
 import { discordPlugin } from "./plugin.ts";
 
@@ -27,6 +27,7 @@ export const BotView = obj({
 	application: str({ max: 32 }),
 	enabled: bool(),
 	channels: arr(BotChannel),
+	users: arr(UserId),
 });
 
 /** One bot as its kind shows it (see `BotView`). */
@@ -39,7 +40,7 @@ export type BotView = Static<typeof BotView>;
  * things layer admits the kind's callers, the relay its workers.
  */
 export const DiscordBridge = discordPlugin.local("bridge", {
-	version: 1,
+	version: 2,
 	params: {},
 	members: {
 		bots: map(BotView),
@@ -49,6 +50,8 @@ export const DiscordBridge = discordPlugin.local("bridge", {
 		removeToken: method(obj({ bot: BotId })),
 		setEnabled: method(obj({ bot: BotId, enabled: bool() })),
 		switchChannel: method(obj({ bot: BotId, channel: ChannelId, on: bool() }), arr(ChannelId)),
+		setAlways: method(obj({ bot: BotId, channel: ChannelId, always: bool() })),
+		setUsers: method(obj({ bot: BotId, users: arr(UserId) })),
 		clear: method(obj({ bot: BotId })),
 		ended: method(obj({ session: SessionId, report: RunReport })),
 		sendFile: method(

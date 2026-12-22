@@ -44,6 +44,9 @@ The bot's Settings in Pi walk you through this: the top of the page always shows
    ![Switch on the channels](docs/4-channels.png)
 
 6. **Use it.** @mention the bot in a bridged channel (or mention its role).
+7. **Without a mention (optional).** Under a channel switched on, switch on **Answer without a mention**: every message
+   there and in its threads then goes to the agent. To limit that to some people, enter their Discord user IDs under
+   **Users answered without a mention** (one list per bot; empty: everyone); the others still mention the bot.
 
 A token of **another Discord application** saved on the same bot starts it over: its channels, their switches and the
 channel and thread links are dropped (the sessions made stay in Pi, no longer bridged). A **reset token of the same
@@ -51,7 +54,8 @@ application** keeps everything.
 
 ## How it works
 
-- **When it answers:** only when someone mentions the bot. Other messages start nothing and are never sent one by one.
+- **When it answers:** when someone mentions the bot, and, in a channel set to **Answer without a mention**, at each
+  message of the users listed (none listed: everyone; never another bot's). Other messages start nothing.
   A mention sends one input to the channel's session: everything written there since the bot was last mentioned (since
   the channel was switched on, the first time), oldest first, one `Name (<@id>): text` paragraph each (other bots marked
   `bot`), the bot's own messages and its mention left out, at most the newest 200 under a header naming the channel and

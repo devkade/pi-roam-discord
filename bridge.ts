@@ -48,7 +48,7 @@ import { makeWorkspace, ServerRuntime, Things, WebSocket } from "@earendil-works
 import { MachineConnections, type MachineHost, reachMachine } from "@earendil-works/pi-roam/v1/server/environments";
 import { Secrets, withSecret } from "@earendil-works/pi-roam/v1/server/secrets";
 import { SAID_MAX, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { type BotChannel, BotId, type BotStatus, type ChannelId } from "./contract.ts";
+import { type BotChannel, BotId, type BotStatus, type ChannelId, type UserId } from "./contract.ts";
 import { download, safeName } from "./discord/files.ts";
 import { GATEWAY_URL, type GatewaySocket, type GatewayStatus, GLOBAL_TIMERS } from "./discord/gateway.ts";
 import { batchLine, type DiscordMessage, type Inbound, inbound, later, snowflakeAt } from "./discord/inbound.ts";
@@ -137,6 +137,23 @@ const Cursors = discordPlugin.table("cursors", {
 	key: ["bot", "channel"],
 });
 
+/**
+ * One row per channel the bot answers in without being mentioned (its threads too). A table of its own: `channels`
+ * keeps its version.
+ */
+const Always = discordPlugin.table("always", {
+	version: 1,
+	columns: { bot: BotId, channel: ChannelColumn },
+	key: ["bot", "channel"],
+});
+
+/** One row per user a bot answers without a mention in the channels of `Always`; a bot with none answers everyone. */
+const Users = discordPlugin.table("users", {
+	version: 1,
+	columns: { bot: BotId, user: str<UserId>() },
+	key: ["bot", "user"],
+});
+
 /** The most messages a batch holds: the newest, the earlier ones left out (said in its header). */
 const BATCH_MAX = 200;
 
@@ -184,6 +201,8 @@ export function serveBridge(host: FacetHost<PiRoamPrincipal>): void {
 		const threads = self.table(Threads);
 		const apps = self.table(Apps);
 		const cursors = self.table(Cursors);
+		const always = self.table(Always);
+		const users = self.table(Users);
 		/**
 		 * Bot `bot`'s rows taken for application `application` in `tx`: one of another application (or of none recorded,
 		 * rows from before the application was kept) drops its channels and threads (their sessions stay in Pi, no longer
@@ -195,12 +214,15 @@ export function serveBridge(host: FacetHost<PiRoamPrincipal>): void {
 			tx.deleteWhere(channels, (row) => eq(row.bot, bot));
 			tx.deleteWhere(threads, (row) => eq(row.bot, bot));
 			tx.deleteWhere(cursors, (row) => eq(row.bot, bot));
+			tx.deleteWhere(always, (row) => eq(row.bot, bot));
 			tx.put(apps, { bot, application });
 			return true;
 		};
 		// Windows over every row: a Pi has a few bots, and a row per channel switched once.
 		const botRows = self.query(bots, query(Bots), BOTS_MAX);
 		const channelRows = self.query(channels, query(Channels), CHANNELS_MAX);
+		const alwaysRows = self.query(always, query(Always), CHANNELS_MAX);
+		const userRows = self.query(users, query(Users), CHANNELS_MAX);
 		const secrets = self.get(Secrets, {});
 		const runtime = self.registry(ServerRuntime);
 		const machines = self.registry(MachineConnections);
@@ -225,6 +247,9 @@ export function serveBridge(host: FacetHost<PiRoamPrincipal>): void {
 		/** The channel rows in memory: by bot and channel, and the bridged ones by session. */
 		let byChannel = new Map<string, ChannelRow>();
 		let bySession = new Map<SessionId, ChannelRow>();
+		/** The channels answered without a mention (`channelKey`s), and per bot whom (no entry: everyone). */
+		let alwaysOn: ReadonlySet<string> = new Set();
+		let listed: ReadonlyMap<BotId, ReadonlySet<string>> = new Map();
 		/** The attempt's context, for work no call carries (a message from Discord), once live. */
 		const live = new Promise<Ctx<PiRoamPrincipal>>((resolve) =>
 			self.onLive(async (ctx) => {
@@ -310,6 +335,18 @@ export function serveBridge(host: FacetHost<PiRoamPrincipal>): void {
 			steer: true,
 		});
 
+		/**
+		 * Whether `message` wakes bot `bot` in channel `channel` or a thread of it: a mention does; where the bot answers
+		 * without one, so does what a person the bot listens to writes (never a bot's: two would talk forever).
+		 */
+		const wakes = (bot: BotId, run: Running, channel: string, message: DiscordMessage): boolean => {
+			if (run.link.mentionsBot(message)) return true;
+			if (!alwaysOn.has(channelKey(bot, channel))) return false;
+			if (inbound(message, (id) => run.link.nameOf(id)) === undefined) return false;
+			const only = listed.get(bot);
+			return only === undefined || only.has(message.author?.id ?? "");
+		};
+
 		/** Message `message` of bot `bot` (see the file's head). */
 		const onMessage = async (bot: BotId, run: Running, message: DiscordMessage) => {
 			// A link replaced (a new token, a switch off and on) hears nothing more: its successor does.
@@ -317,12 +354,12 @@ export function serveBridge(host: FacetHost<PiRoamPrincipal>): void {
 			if (message.author === undefined || message.author.id === run.link.botId) return;
 			// A person's message, mention or not, ends the bots' streak where it was written.
 			if (message.author.bot !== true) run.botTurns.delete(message.channel_id);
-			// The bot answers only where it is mentioned: any other message starts nothing.
-			if (!run.link.mentionsBot(message)) return;
 			const ctx = await live;
 			const place = await run.link.placeOf(message.channel_id);
 			if (place === undefined) return;
 			const channel = place.kind === "channel" ? place.channel : place.parent;
+			// Any other message starts nothing.
+			if (!wakes(bot, run, channel.id, message)) return;
 			if (byChannel.get(channelKey(bot, channel.id))?.on !== true) return;
 			// Read as a person's: another bot may wake this one too, within the loop guard.
 			const mentioner = inbound({ ...message, author: { ...message.author, bot: false } }, (id) =>
@@ -330,7 +367,7 @@ export function serveBridge(host: FacetHost<PiRoamPrincipal>): void {
 			);
 			if (mentioner === undefined) return;
 			// A command runs at once, never behind a batch under way (a stop must reach the run).
-			const command = commandOf(message.content ?? "", botMentions(run));
+			const command = isCommand(run, message) ? commandOf(message.content ?? "", botMentions(run)) : undefined;
 			if (command !== undefined) return runCommand(bot, run, place, message, command, ctx);
 			if (!botTurnAllowed(run, message)) return;
 			run.link.typing(message.channel_id);
@@ -370,10 +407,12 @@ export function serveBridge(host: FacetHost<PiRoamPrincipal>): void {
 				ctx,
 			);
 			const places = [
-				...[...byChannel.values()].filter((row) => row.bot === bot && row.on).map((row) => row.channel),
-				...threadRows.items.map((row) => row.thread),
+				...[...byChannel.values()]
+					.filter((row) => row.bot === bot && row.on)
+					.map((row) => ({ place: row.channel, channel: row.channel })),
+				...threadRows.items.map((row) => ({ place: row.thread, channel: row.channel })),
 			];
-			for (const place of places) {
+			for (const { place, channel } of places) {
 				if (links.value.get(bot) !== run) return;
 				try {
 					const after = (await self.tx((tx) => tx.get(cursors, { bot, channel: place }), ctx))?.after;
@@ -385,7 +424,7 @@ export function serveBridge(host: FacetHost<PiRoamPrincipal>): void {
 						const fresh = messages.filter((each) => later(each.id, after));
 						newest = fresh.find(
 							(each) =>
-								each.author?.id !== run.link.botId && run.link.mentionsBot(each) && !isCommand(run, each),
+								each.author?.id !== run.link.botId && wakes(bot, run, channel, each) && !isCommand(run, each),
 						);
 						if (fresh.length < messages.length || messages.length < 100) break;
 						from = messages.at(-1)!.id;
@@ -565,8 +604,8 @@ export function serveBridge(host: FacetHost<PiRoamPrincipal>): void {
 					? place.kind === "thread"
 						? "since the thread started"
 						: "the newest ones"
-					: "since you were last mentioned there";
-			const header = `[${name}: ${count} message${count === 1 ? "" : "s"} ${since}${cut ? ", earlier ones left out" : ""}; the last one mentions you]`;
+					: "since the last one you were sent";
+			const header = `[${name}: ${count} message${count === 1 ? "" : "s"} ${since}${cut ? ", earlier ones left out" : ""}; ${run.link.mentionsBot(mention) ? "the last one mentions you" : "no mention: you answer here without one"}]`;
 			const lines =
 				channelLines.length === 0
 					? hereLines
@@ -871,6 +910,16 @@ export function serveBridge(host: FacetHost<PiRoamPrincipal>): void {
 			);
 		});
 
+		self.on(alwaysRows, ({ value: rows }) => {
+			alwaysOn = new Set(rows.map((row) => channelKey(row.bot, row.channel)));
+		});
+
+		self.on(userRows, ({ value: rows }) => {
+			const next = new Map<BotId, Set<string>>();
+			for (const row of rows) next.set(row.bot, (next.get(row.bot) ?? new Set()).add(row.user));
+			listed = next;
+		});
+
 		// Secrets of a bot other than its token now (a save cancelled half-way) go at the start.
 		self.onLive(async (ctx) => {
 			const rows = await self.tx((tx) => tx.page(bots, query(Bots), BOTS_MAX), ctx);
@@ -880,8 +929,9 @@ export function serveBridge(host: FacetHost<PiRoamPrincipal>): void {
 
 		return {
 			bots: self.derive(
-				[botRows, channelRows, statuses, seen, applications],
-				([rows, channelList, now, known, ids]) => viewsOf(rows, channelList, now, known, ids),
+				[botRows, channelRows, statuses, seen, applications, alwaysRows, userRows],
+				([rows, channelList, now, known, ids, unmentioned, people]) =>
+					viewsOf(rows, channelList, now, known, ids, unmentioned, people),
 			),
 			sessions: self.derive([channelRows, seen], ([rows, known]) => bridgesOf(rows, known)),
 			made: ({ bot, workspace, owner }, ctx) =>
@@ -952,12 +1002,28 @@ export function serveBridge(host: FacetHost<PiRoamPrincipal>): void {
 						.map((each) => each.channel);
 					return on ? [...others, channel].sort() : others;
 				}, ctx),
+			setAlways: ({ bot, channel, always: on }, ctx) =>
+				self.tx(async (tx) => {
+					if ((await tx.get(bots, { bot })) === undefined) throw invalid("args", `discord: no bot ${bot}`);
+					if (on) tx.put(always, { bot, channel });
+					else tx.delete(always, { bot, channel });
+					return null;
+				}, ctx),
+			setUsers: ({ bot, users: ids }, ctx) =>
+				self.tx(async (tx) => {
+					if ((await tx.get(bots, { bot })) === undefined) throw invalid("args", `discord: no bot ${bot}`);
+					tx.deleteWhere(users, (row) => eq(row.bot, bot));
+					for (const user of new Set(ids)) tx.put(users, { bot, user });
+					return null;
+				}, ctx),
 			clear: ({ bot }, ctx) =>
 				self.tx(async (tx) => {
 					tx.delete(bots, { bot });
 					tx.deleteWhere(channels, (row) => eq(row.bot, bot));
 					tx.deleteWhere(threads, (row) => eq(row.bot, bot));
 					tx.deleteWhere(cursors, (row) => eq(row.bot, bot));
+					tx.deleteWhere(always, (row) => eq(row.bot, bot));
+					tx.deleteWhere(users, (row) => eq(row.bot, bot));
 					tx.delete(apps, { bot });
 					return null;
 				}, ctx),
@@ -1028,7 +1094,7 @@ function textOf(end: RunEnded): string {
 
 /**
  * Every bot's view (see `BotView`) from its row, its channel rows, its link's status, the channels it sees and its
- * application's id.
+ * application's id, and where and whom it answers without a mention.
  */
 function viewsOf(
 	rows: readonly { bot: BotId; token: string; enabled: boolean }[],
@@ -1036,6 +1102,8 @@ function viewsOf(
 	statuses: Readonly<Record<string, BotStatus>>,
 	seen: Readonly<Record<string, readonly KnownChannel[]>>,
 	applications: Readonly<Record<string, string>>,
+	unmentioned: readonly { bot: BotId; channel: ChannelId }[],
+	people: readonly { bot: BotId; user: UserId }[],
 ): Record<string, BotView> {
 	const views: Record<string, BotView> = {};
 	for (const row of rows) {
@@ -1052,6 +1120,7 @@ function viewsOf(
 				name: each.name.slice(0, 200),
 				guild: each.guild.slice(0, 200),
 				on: stored?.on ?? false,
+				always: unmentioned.some((one) => one.bot === row.bot && one.channel === each.id),
 				session: stored?.on === true ? (stored.session ?? null) : null,
 			};
 		});
@@ -1061,6 +1130,7 @@ function viewsOf(
 			application: row.token === "" ? "" : (applications[row.bot] ?? ""),
 			enabled: row.enabled,
 			channels: channelsOf,
+			users: people.filter((each) => each.bot === row.bot).map((each) => each.user),
 		};
 	}
 	return views;
@@ -1088,8 +1158,8 @@ function setupText({ thread, parent }: Extract<Place, { kind: "thread" }>): stri
 	// and not this request), with the main agent's model and tools.
 	const task =
 		`From now on you answer in the Discord thread "${thread.name}" of ${where}, opened from the channel you know, ` +
-		"bridged by the Discord plugin: when someone mentions you there, the Discord plugin sends you what was written in " +
-		"the thread since you were last mentioned (the first time: since it started, its starter message included), and " +
+		"bridged by the Discord plugin: when someone mentions you there (or writes there, where people set the channel to need no mention), the Discord plugin sends you what was written in " +
+		"the thread since the last message you were sent (the first time: since it started, its starter message included), and " +
 		"your final answer is posted to the thread. Answer this message with the one word: ready";
 	return (
 		`The Discord thread "${thread.name}" was opened in ${where}. It gets a subagent of its own, forked from this ` +

@@ -62,10 +62,10 @@ export const messages = discordPlugin.messages({
 		// The next step: channels to switch on.
 		channelsTitle: "Switch on the channels the bot should answer in",
 		channelsBody:
-			"The bot answers everyone who writes in a channel you switch on. Each such channel gets a session of its own in this place, where you can follow the conversation; each thread in it gets a subagent of that session.",
+			"The bot answers whoever mentions it in a channel you switch on, or every message there if you choose so. Each such channel gets a session of its own in this place, where you can follow the conversation; each thread in it gets a subagent of that session.",
 		readyTitle: "All set",
 		readyBody: (channels: string) =>
-			`The bot answers in ${channels}. Write something there to try it: once it answered, the channel's row below opens its session.`,
+			`The bot answers in ${channels}. Mention it there to try it: once it answered, the channel's row below opens its session.`,
 		channelUnseen: "The bot doesn't see this channel now",
 		droppedSessions: (count: number) =>
 			count === 1
@@ -81,6 +81,14 @@ export const messages = discordPlugin.messages({
 		enabled: "Connected to Discord",
 		enabledHint: "Off: the bot goes offline and answers nobody.",
 		channels: "Channels",
+		always: "Answer without a mention",
+		alwaysHint: "Every message in this channel and its threads goes to the agent",
+		alwaysHintUsers: "Every message of the users listed below goes to the agent",
+		users: "Users answered without a mention",
+		usersHint: "Discord user IDs, separated by commas. Empty: everyone. A mention works for everybody.",
+		usersPlaceholder: "123456789012345678, …",
+		saveUsers: "Save users",
+		usersInvalid: "User IDs are numbers only, at most 100 of them",
 	},
 	de: {
 		kindTitle: "Discord-Bot",
@@ -134,10 +142,10 @@ export const messages = discordPlugin.messages({
 			"Noch keinen eigenen Server? Drücke in Discord unten in der Serverliste auf +, um einen anzulegen.",
 		channelsTitle: "Schalte die Kanäle ein, in denen der Bot antworten soll",
 		channelsBody:
-			"Der Bot antwortet allen, die in einem eingeschalteten Kanal schreiben. Jeder solche Kanal bekommt eine eigene Sitzung an diesem Ort, in der du das Gespräch verfolgen kannst; jeder Thread darin einen Subagenten dieser Sitzung.",
+			"Der Bot antwortet allen, die ihn in einem eingeschalteten Kanal erwähnen, oder auf Wunsch auf jede Nachricht dort. Jeder solche Kanal bekommt eine eigene Sitzung an diesem Ort, in der du das Gespräch verfolgen kannst; jeder Thread darin einen Subagenten dieser Sitzung.",
 		readyTitle: "Fertig",
 		readyBody: (channels: string) =>
-			`Der Bot antwortet in ${channels}. Schreib dort etwas, um es auszuprobieren: Sobald er geantwortet hat, öffnet die Zeile des Kanals unten seine Sitzung.`,
+			`Der Bot antwortet in ${channels}. Erwähne ihn dort, um es auszuprobieren: Sobald er geantwortet hat, öffnet die Zeile des Kanals unten seine Sitzung.`,
 		channelUnseen: "Der Bot sieht diesen Kanal gerade nicht",
 		droppedSessions: (count: number) =>
 			count === 1
@@ -152,5 +160,13 @@ export const messages = discordPlugin.messages({
 		enabled: "Mit Discord verbunden",
 		enabledHint: "Aus: Der Bot ist offline und antwortet niemandem.",
 		channels: "Kanäle",
+		always: "Ohne Erwähnung antworten",
+		alwaysHint: "Jede Nachricht in diesem Kanal und seinen Threads geht an den Agenten",
+		alwaysHintUsers: "Jede Nachricht der unten genannten Nutzer geht an den Agenten",
+		users: "Nutzer, denen ohne Erwähnung geantwortet wird",
+		usersHint: "Discord-Nutzer-IDs, durch Kommas getrennt. Leer: alle. Eine Erwähnung geht für jeden.",
+		usersPlaceholder: "123456789012345678, …",
+		saveUsers: "Nutzer speichern",
+		usersInvalid: "Nutzer-IDs bestehen nur aus Ziffern, höchstens 100",
 	},
 });

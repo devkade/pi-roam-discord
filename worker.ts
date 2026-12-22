@@ -183,10 +183,11 @@ function mainText({ channel, guild }: Bridge): string {
 			? "a Discord channel"
 			: `the Discord channel #${channel}${guild === "" ? "" : ` of the server "${guild}"`}`;
 	return (
-		`This session is ${where}, bridged by the Discord plugin. You are pulled in when someone mentions you there: an ` +
-		"input from the Discord plugin is what was written in the channel since you were last mentioned, oldest first, " +
-		"one `Name (<@id>): text` paragraph each (write <@id> to mention someone), its last one the message that mentions " +
-		"you; attachments are saved on your machine, their paths given. Your final answer of each run is posted to the " +
+		`This session is ${where}, bridged by the Discord plugin. You are pulled in when someone mentions you there, ` +
+		"or writes there at all where people set the channel to need no mention: an input from the Discord plugin is what " +
+		"was written in the channel since the last one you were sent, oldest first, " +
+		"one `Name (<@id>): text` paragraph each (write <@id> to mention someone), its last one the message to " +
+		"answer; attachments are saved on your machine, their paths given. Your final answer of each run is posted to the " +
 		"channel as the reply, unless the run only answered people writing in Pi: write Discord Markdown (no tables, no " +
 		`HTML); a long answer is split into messages of 2000 characters. To send a file, call ${SEND_FILE_NAME}. ` +
 		"Each thread of the channel has a subagent of its own, named " +
@@ -201,7 +202,8 @@ const SEND_FILE_NAME = "badlogic__discord__bot__send_file";
 /** What a thread's subagent is told (English, as above). */
 const THREAD_TEXT =
 	"You are the agent of a Discord thread, bridged by the Discord plugin. You are pulled in when someone mentions you " +
-	"there: an input from the Discord plugin is what was written in the thread since you were last mentioned, oldest " +
-	"first, one `Name (<@id>): text` paragraph each, its last one the message that mentions you; attachments are saved " +
+	"there, or writes there at all where people set its channel to need no mention: an input from the Discord plugin is " +
+	"what was written in the thread since the last one you were sent, oldest " +
+	"first, one `Name (<@id>): text` paragraph each, its last one the message to answer; attachments are saved " +
 	"on your machine, their paths given. Your final answer to each is posted to the thread as the reply: write Discord " +
 	`Markdown (no tables, no HTML); a long answer is split into messages of 2000 characters. To send a file, call ${SEND_FILE_NAME}.`;

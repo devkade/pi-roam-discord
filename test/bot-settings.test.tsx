@@ -13,7 +13,7 @@ import { type PageStandIns, pageStandIns, standIn, standInValue } from "@earendi
 import { useThing } from "@earendil-works/pi-roam/v1/web";
 import { waitFor } from "@testing-library/dom";
 import { BotSettings, BotStatusLine, SETTINGS_READ, STATUS_READ } from "../bot-settings.tsx";
-import { type BotChannel, BotKind, type BotStatus, type ChannelId } from "../contract.ts";
+import { type BotChannel, BotKind, type BotStatus, type ChannelId, type UserId } from "../contract.ts";
 
 const pi = ids.workspace("pi");
 const bot = ids.thing("b1", BotKind);
@@ -25,8 +25,8 @@ const CONNECTED: BotStatus = { kind: "connected", user: "Pi Bot" };
 
 /** #general bridged to its session, #random seen and off. */
 const CHANNELS: BotChannel[] = [
-	{ channel: "100" as ChannelId, name: "general", guild: "Test server", on: true, session },
-	{ channel: "102" as ChannelId, name: "random", guild: "Test server", on: false, session: null },
+	{ channel: "100" as ChannelId, name: "general", guild: "Test server", on: true, always: false, session },
+	{ channel: "102" as ChannelId, name: "random", guild: "Test server", on: false, always: false, session: null },
 ];
 
 /** The bot as the stand-in serves it. */
@@ -36,6 +36,7 @@ type Bot = {
 	readonly status: BotStatus;
 	readonly enabled: boolean;
 	readonly channels: readonly BotChannel[];
+	readonly users?: readonly UserId[];
 };
 
 /** A bot not set up yet. */
@@ -70,6 +71,9 @@ async function opened(ticks: string[], state: Bot, saved?: Bot): Promise<PageSta
 					application: () => application.watch(self),
 					enabled: () => standInValue(state.enabled).watch(self),
 					channels: () => channels.watch(self),
+					users: () => standInValue([...(state.users ?? [])]).watch(self),
+					setAlways: async () => null,
+					setUsers: async () => null,
 					// A save turns the bot into `saved`'s (another application's), as the server does; else it has a token.
 					setToken: async () => {
 						token.set(true);
@@ -256,4 +260,21 @@ it("says nothing of dropped sessions for a new token of the same application", a
 	await waitFor(() => assert.equal(calls(on, "setToken").length, 1));
 	await drawn('[data-discord-step="ready"]');
 	assert.equal(document.querySelector("[data-discord-dropped]"), null);
+});
+
+it("sets a channel to need no mention, and whom that is for", async () => {
+	const on = await opened(["read", "edit"], {
+		...RUNNING,
+		channels: CHANNELS.map((channel) => ({ ...channel, always: channel.on })),
+	});
+	assert.equal(document.querySelector('[data-discord-always="102"]'), null);
+	await on.user.click(await drawn<HTMLElement>('[data-discord-always="100"]'));
+	await waitFor(() => assert.deepEqual(calls(on, "setAlways"), [{ channel: "100", always: false }]));
+	const field = await drawn<HTMLInputElement>("input[data-discord-users-field]");
+	await on.user.type(field, "12x{Enter}");
+	assert.deepEqual(calls(on, "setUsers"), []);
+	await on.user.clear(field);
+	await on.user.type(field, "12, 34");
+	await on.user.click(await drawn<HTMLElement>("[data-discord-save-users]"));
+	await waitFor(() => assert.deepEqual(calls(on, "setUsers"), [{ users: ["12", "34"] }]));
 });

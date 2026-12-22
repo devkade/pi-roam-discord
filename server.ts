@@ -18,7 +18,14 @@ import { type BotView, DiscordBridge } from "./own.server.ts";
 import { DiscordRelay } from "./own.ts";
 
 /** What a bot shows before the bridge has its row (a make under way). */
-const NONE: BotView = { status: { kind: "no-token" }, token: false, application: "", enabled: true, channels: [] };
+const NONE: BotView = {
+	status: { kind: "no-token" },
+	token: false,
+	application: "",
+	enabled: true,
+	channels: [],
+	users: [],
+};
 
 const OWN_WORKER: Admission<Record<string, never>> = allow({});
 const NOT_OWN: Admission<never> = deny("discord: a session's own worker only");
@@ -59,10 +66,13 @@ export default defineFacet((host) => {
 				application: () => self.derive([own()], ([now]) => now.application),
 				enabled: () => self.derive([own()], ([now]) => now.enabled),
 				channels: () => self.derive([own()], ([now]) => now.channels),
+				users: () => self.derive([own()], ([now]) => now.users),
 				setToken: ({ token }, ctx) => bridge.setToken({ bot: thing, token }, ctx),
 				removeToken: (_args, ctx) => bridge.removeToken({ bot: thing }, ctx),
 				setEnabled: ({ enabled }, ctx) => bridge.setEnabled({ bot: thing, enabled }, ctx),
 				switchChannel: ({ channel, on }, ctx) => bridge.switchChannel({ bot: thing, channel, on }, ctx),
+				setAlways: ({ channel, always }, ctx) => bridge.setAlways({ bot: thing, channel, always }, ctx),
+				setUsers: ({ users }, ctx) => bridge.setUsers({ bot: thing, users }, ctx),
 			};
 		},
 		/** The bot's row, before the commit that makes it: its sessions go where it was made, for its maker. */

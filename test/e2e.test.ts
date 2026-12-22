@@ -42,7 +42,7 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
-import { type BotId, BotKind, type ChannelId } from "../contract.ts";
+import { type BotId, BotKind, type ChannelId, type UserId } from "../contract.ts";
 import { DiscordRelay } from "../own.ts";
 import { FAKE_APPLICATION, FakeDiscord } from "./fake-discord.ts";
 import { BoxKind } from "./plugins/box/contract.ts";
@@ -441,6 +441,40 @@ it("starts no run for a message that doesn't mention the bot", async () => {
 	);
 });
 
+it("answers without a mention where it is set to, only the users listed, never a bot", async () => {
+	await onBot(async (ref, ctx) => {
+		await withTicks(ref, "edit")!.setAlways({ channel: GENERAL, always: true }, ctx);
+		await until(ref.channels!, (list) => list.some((each) => each.always), within("always on", ctx));
+	});
+	discord.dispatch("MESSAGE_CREATE", {
+		id: "1",
+		channel_id: GENERAL,
+		type: 0,
+		content: "beep",
+		author: { id: "777", username: "otherbot", bot: true },
+	});
+	const ann = discord.message(GENERAL, "Ann", "No mention");
+	await discord.until((posted) => posted.length === 1);
+	assert.equal((await inputsOf(await generalSession())).length, 1);
+	assert.ok(ann);
+	await onBot(async (ref, ctx) => {
+		await withTicks(ref, "edit")!.setUsers({ users: ["999" as UserId] }, ctx);
+		await until(ref.users!, (list) => list.length === 1, within("the list", ctx));
+	});
+	discord.message(GENERAL, "Ann", "not listed");
+	discord.dispatch("MESSAGE_CREATE", {
+		id: String((BigInt(Date.now() + 60_000) - 1_420_070_400_000n) << 22n),
+		channel_id: GENERAL,
+		type: 0,
+		content: "listed",
+		author: { id: "999", username: "lee" },
+	});
+	await discord.until((posted) => posted.length === 2);
+	const inputs = await inputsOf(await generalSession());
+	assert.equal(inputs.length, 2);
+	assert.ok(inOrder(inputs[1]!, ["): not listed", "): listed"]), inputs[1]);
+});
+
 it("sends the messages since the channel was switched on with the mention as one input, oldest first", async () => {
 	for (const [i, author] of ["Ann", "Bob", "Cy", "Bob", "Ann"].entries())
 		discord.message(GENERAL, author, `line ${i + 1}`);
@@ -475,7 +509,7 @@ it("sends a second mention only what came after the first", async () => {
 	await discord.until((posted) => posted.length > 1);
 	const inputs = await inputsOf(await generalSession());
 	assert.equal(inputs.length, 2);
-	assert.ok(inOrder(inputs[1]!, ["since you were last mentioned", "): later", "): second question"]), inputs[1]);
+	assert.ok(inOrder(inputs[1]!, ["since the last one you were sent", "): later", "): second question"]), inputs[1]);
 	// Nothing of the first batch, nor the bot's own answer.
 	for (const old of ["early", "first question", "Hello from the channel."])
 		assert.equal(inputs[1]!.includes(old), false, `${old} in ${inputs[1]}`);

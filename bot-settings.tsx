@@ -21,13 +21,13 @@ import {
 	useMessages,
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
-import { type ReactNode, useState } from "react";
-import type { BotChannel, BotKind, BotStatus } from "./contract.ts";
+import { Fragment, type ReactNode, useState } from "react";
+import { type BotChannel, type BotKind, type BotStatus, USERS_MAX, type UserId } from "./contract.ts";
 import { botPageUrl, inviteUrl, isSnowflake, PORTAL_URL } from "./discord/invite.ts";
 import { messages } from "./messages.ts";
 
 /** What the Settings part reads (its registration's `read`, `web.tsx`). */
-export const SETTINGS_READ = ["status", "token", "application", "enabled", "channels"] as const;
+export const SETTINGS_READ = ["status", "token", "application", "enabled", "channels", "users"] as const;
 
 /** What the status line reads. */
 export const STATUS_READ = ["status", "application", "channels"] as const;
@@ -72,12 +72,24 @@ function serversOf(channels: readonly BotChannel[]): number {
 
 /** The bot's Settings part (see the file's head). */
 export function BotSettings({ held, readOnly }: ThingSettingsProps<typeof BotKind, typeof SETTINGS_READ>) {
-	const { status, token, application, enabled, channels } = held.data;
+	const { status, token, application, enabled, channels, users } = held.data;
 	const edit = readOnly ? undefined : held.can.edit;
 	const action = useAction(held);
 	const links = useLinks();
 	const { t } = useBotMessages();
 	const [typed, setTyped] = useState("");
+	/** The users' field while it is edited; `undefined`: it shows what is saved. */
+	const [typedUsers, setTypedUsers] = useState<string>();
+	const usersOf = (typedUsers ?? "").split(/[\s,]+/).filter((id) => id !== "");
+	const usersValid = usersOf.length <= USERS_MAX && usersOf.every((id) => /^[0-9]{1,32}$/.test(id));
+	const saveUsers = () => {
+		if (edit === undefined || typedUsers === undefined || !usersValid) return;
+		void action.run(async (ctx) => {
+			// Cast: digits, checked above.
+			await edit.setUsers({ users: usersOf as UserId[] }, ctx);
+			setTypedUsers(undefined);
+		});
+	};
 	/** The bot before the last token saved here: its application, and how many channel sessions it had. */
 	const [before, setBefore] = useState<{ readonly application: string; readonly sessions: number }>();
 	const save = () => {
@@ -277,27 +289,72 @@ export function BotSettings({ held, readOnly }: ThingSettingsProps<typeof BotKin
 						{channels.map((channel) => {
 							const href = sessionHref(channel);
 							return (
-								<SwitchRow
-									checked={channel.on}
-									data={{ "data-discord-channel": channel.channel, "data-on": String(channel.on) }}
-									description={
-										channel.guild === "" && channel.name === "" ? t("channelUnseen") : channel.guild
-									}
-									disabled={edit === undefined}
-									key={channel.channel}
-									label={channel.name === "" ? channel.channel : `#${channel.name}`}
-									{...(href === undefined ? {} : { href })}
-									{...(edit === undefined
-										? {}
-										: {
-												onChange: (on: boolean) =>
-													void action.overlap((ctx) =>
-														edit.switchChannel({ channel: channel.channel, on }, ctx),
-													),
-											})}
-								/>
+								<Fragment key={channel.channel}>
+									<SwitchRow
+										checked={channel.on}
+										data={{ "data-discord-channel": channel.channel, "data-on": String(channel.on) }}
+										description={
+											channel.guild === "" && channel.name === "" ? t("channelUnseen") : channel.guild
+										}
+										disabled={edit === undefined}
+										label={channel.name === "" ? channel.channel : `#${channel.name}`}
+										{...(href === undefined ? {} : { href })}
+										{...(edit === undefined
+											? {}
+											: {
+													onChange: (on: boolean) =>
+														void action.overlap((ctx) =>
+															edit.switchChannel({ channel: channel.channel, on }, ctx),
+														),
+												})}
+									/>
+									{channel.on && (
+										<SwitchRow
+											checked={channel.always}
+											data={{ "data-discord-always": channel.channel, "data-on": String(channel.always) }}
+											description={users.length === 0 ? t("alwaysHint") : t("alwaysHintUsers")}
+											disabled={edit === undefined}
+											label={`${channel.name === "" ? channel.channel : `#${channel.name}`}: ${t("always")}`}
+											{...(edit === undefined
+												? {}
+												: {
+														onChange: (always: boolean) =>
+															void action.overlap((ctx) =>
+																edit.setAlways({ channel: channel.channel, always }, ctx),
+															),
+													})}
+										/>
+									)}
+								</Fragment>
 							);
 						})}
+					</RowList>
+				</div>
+			)}
+			{channels.some((channel) => channel.on && channel.always) && (
+				<div>
+					<RowHeading>{t("users")}</RowHeading>
+					<RowList data={{ "data-discord-users": String(users.length) }}>
+						{edit === undefined ? (
+							<ValueRow label={t("usersHint")} value={users.join(", ")} />
+						) : (
+							<>
+								<InputRow
+									data={{ "data-discord-users-field": "" }}
+									label={usersValid ? t("usersHint") : t("usersInvalid")}
+									onChange={setTypedUsers}
+									onSubmit={saveUsers}
+									placeholder={t("usersPlaceholder")}
+									value={typedUsers ?? users.join(", ")}
+								/>
+								<ActionRow
+									data={{ "data-discord-save-users": "" }}
+									disabled={typedUsers === undefined || !usersValid || action.pending}
+									label={t("saveUsers")}
+									onChoose={saveUsers}
+								/>
+							</>
+						)}
 					</RowList>
 				</div>
 			)}

@@ -29,6 +29,15 @@ export type ChannelId = Brand<string, "badlogic.discord.channel">;
 /** A Discord channel's id as a schema (see `ChannelId`). */
 export const ChannelId = str<ChannelId>({ min: 1, max: 32, pattern: "^[0-9]+$" });
 
+/** A Discord user's id (a snowflake, as Discord writes it). */
+export type UserId = Brand<string, "badlogic.discord.user">;
+
+/** A Discord user's id as a schema (see `UserId`). */
+export const UserId = str<UserId>({ min: 1, max: 32, pattern: "^[0-9]+$" });
+
+/** The most users a bot's list of those it answers without a mention holds. */
+export const USERS_MAX = 100;
+
 /**
  * How a bot's connection to Discord stands: switched off, no token yet, connecting (also between retries), connected
  * as its Discord user, or failed for good until something changes (`token`: Discord refused the token; `intents`:
@@ -47,13 +56,15 @@ export type BotStatus = Static<typeof BotStatus>;
 
 /**
  * A channel of a bot: one it sees now (a text, announcement or forum channel of a server it is in) or one switched on
- * that it doesn't see (`name` and `guild` then `""`), whether it is bridged, and its session once it has one.
+ * that it doesn't see (`name` and `guild` then `""`), whether it is bridged, whether it answers there without being
+ * mentioned (`always`; whom: the bot's `users`), and its session once it has one.
  */
 export const BotChannel = obj({
 	channel: ChannelId,
 	name: str({ max: 200 }),
 	guild: str({ max: 200 }),
 	on: bool(),
+	always: bool(),
 	session: union([SessionId, nul()]),
 });
 
@@ -65,7 +76,7 @@ export const TOKEN_MAX = 200;
 
 /** A Discord bot (see the file's head). */
 export const BotKind = discordPlugin.thing("bot", {
-	version: 1,
+	version: 2,
 	// A bot connects to Discord with a credential and starts sessions for its maker: an Admin of the place, a person.
 	make: { atLeast: admin, for: "people" },
 	state: {
@@ -74,6 +85,8 @@ export const BotKind = discordPlugin.thing("bot", {
 		application: str({ max: 32 }),
 		enabled: bool(),
 		channels: arr(BotChannel),
+		/** Whom it answers without a mention, in the channels set to that; none listed: everyone. */
+		users: arr(UserId),
 	},
 	methods: {
 		/** Keeps `token` as the bot's token in Secrets (replacing the one before) and connects with it. */
@@ -84,17 +97,21 @@ export const BotKind = discordPlugin.thing("bot", {
 		setEnabled: method(obj({ enabled: bool() })),
 		/** Switches the bridging of channel `channel` on or off; answers the channels on now. */
 		switchChannel: method(obj({ channel: ChannelId, on: bool() }), arr(ChannelId)),
+		/** Sets whether the bot answers in channel `channel` (and its threads) without being mentioned. */
+		setAlways: method(obj({ channel: ChannelId, always: bool() })),
+		/** Sets whom the bot answers without a mention in such channels; none: everyone. */
+		setUsers: method(obj({ users: arr(UserId, { max: USERS_MAX }) })),
 	},
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["status", "token", "application", "enabled", "channels"],
+			gives: ["status", "token", "application", "enabled", "channels", "users"],
 			atLeast: viewer,
 		},
 		edit: {
 			label: messages.message("tickEdit"),
 			for: "people",
-			gives: ["read", "setToken", "removeToken", "setEnabled", "switchChannel"],
+			gives: ["read", "setToken", "removeToken", "setEnabled", "switchChannel", "setAlways", "setUsers"],
 			atLeast: admin,
 		},
 	},
